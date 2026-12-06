@@ -85,5 +85,31 @@ ok('veřejný stav neobsahuje PINy ani kontakty', () => {
   const p = C.publicState(s);
   assert.ok(!('adminPin' in p.settings) && !('pin' in p.players[0]) && !('email' in p.players[0]));
 });
+ok('náhradník dostane upozornění, když postoupí', () => {
+  const s = setup();
+  [1001, 1002, 1003, 1004, 1005].forEach((p, i) => sign(s, p, 'in', at(`2026-12-05T10:0${i}`)));
+  assert.strictEqual(s.notices.length, 0);
+  sign(s, 1002, 'out', at('2026-12-06T10:00'));
+  assert.deepStrictEqual(s.notices.map(n => [n.playerId, n.type, n.read]), [[1004, 'promoted', false]]);
+  // navýšení kapacity správcem posune dalšího náhradníka
+  C.act(s, 'updateTerm', { id: 1, capacity: 4 }, ADM, at('2026-12-06T11:00'));
+  assert.deepStrictEqual(s.notices.map(n => n.playerId), [1004, 1005]);
+  // hráč si upozornění přečte (jen svá)
+  assert.throws(() => C.act(s, 'readNotices', { playerId: 1005 }, { playerId: 1004, pin: '1111' }), /vlastní/);
+  C.act(s, 'readNotices', { playerId: 1005 }, { playerId: 1005, pin: '1111' });
+  assert.deepStrictEqual(s.notices.map(n => n.read), [false, true]);
+});
+ok('kdo se přihlásí rovnou do sestavy, upozornění nedostane', () => {
+  const s = setup();
+  sign(s, 1001, 'in', at('2026-12-05T10:00'));
+  C.act(s, 'updateTerm', { id: 1, capacity: 10 }, ADM, at('2026-12-06T11:00'));
+  assert.strictEqual(s.notices.length, 0);
+});
+ok('starší data bez upozornění se doplní', () => {
+  const s = setup(); delete s.notices; delete s.seq.notice;
+  [1001, 1002, 1003, 1004].forEach((p, i) => sign(s, p, 'in', at(`2026-12-05T10:0${i}`)));
+  sign(s, 1001, 'out', at('2026-12-06T10:00'));
+  assert.strictEqual(s.notices[0].playerId, 1004);
+});
 ok('ukázková data se vytvoří bez chyb', () => { const s = C.demo(new Date('2026-12-06T12:00')); assert.ok(s.signups.length > 50); });
 console.log(`\n${n} testů prošlo`);

@@ -116,6 +116,9 @@ dialog form,dialog .in{padding:20px;display:grid;gap:12px}
 .plist button.on{background:var(--soft);font-weight:700}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;max-width:92vw;z-index:9}
 #toast.on{opacity:1}#toast.err{background:var(--red);color:#fff}
+.notice{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;background:color-mix(in srgb,var(--ok) 14%,var(--panel));border:2px solid var(--ok);border-radius:14px;padding:14px 16px;margin-bottom:16px}
+.notice>div{flex:1 1 260px}
+a.btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border-radius:10px;background:var(--ok);color:#fff;font-weight:600;text-decoration:none}
 .empty{padding:28px;text-align:center;color:var(--mute);border:2px dashed var(--line);border-radius:16px}
 @media(max-width:700px){.lists{grid-template-columns:1fr}.qr{grid-template-columns:1fr}.qr .code{max-width:240px}}
 @media(max-width:600px){.term{grid-template-columns:1fr}.date{flex-direction:row;justify-content:flex-start;gap:10px;padding:10px 16px}.date b{font-size:30px}

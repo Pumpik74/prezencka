@@ -5,6 +5,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const Core = require('./public/core.js');
+const mailer = require('./mailer.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA = path.resolve(process.env.DATA_FILE || path.join(__dirname, 'data', 'db.json'));
@@ -43,8 +44,21 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   const ip = req.socket.remoteAddress;
 
+  if (url.pathname === '/healthz') return send(res, 200, 'ok', 'text/plain');
+
   if (url.pathname === '/api/state' && req.method === 'GET')
-    return send(res, 200, { state: Core.publicState(state, isAdmin(req)), now: new Date().toISOString(), admin: isAdmin(req) });
+    return send(res, 200, { state: Core.publicState(state, isAdmin(req)), now: new Date().toISOString(), admin: isAdmin(req), mail: mailer.enabled });
+
+  // Zkušební e-mail (jen správce): POST /api/test-mail {to}
+  if (url.pathname === '/api/test-mail' && req.method === 'POST') {
+    if (!isAdmin(req)) return send(res, 403, { error: 'Jen pro správce.' });
+    let body = ''; req.on('data', c => { body += c; if (body.length > 1e4) req.destroy(); });
+    req.on('end', async () => {
+      try { const { to } = JSON.parse(body || '{}'); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to || '')) throw new Error('Zadej platný e-mail.'); await mailer.sendTest(to, state.settings.club); send(res, 200, { ok: true }); }
+      catch (e) { send(res, 400, { error: e.message }); }
+    });
+    return;
+  }
 
   if (url.pathname === '/api/action' && req.method === 'POST') {
     if (tooMany(ip)) return send(res, 429, { error: 'Příliš mnoho chybných pokusů, zkus to za 10 minut.' });
@@ -53,9 +67,12 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       let msg; try { msg = JSON.parse(body); } catch { return send(res, 400, { error: 'Neplatný požadavek.' }); }
       const draft = JSON.parse(JSON.stringify(state));
+      const lastNotice = (state.seq && state.seq.notice) || 0;
       try {
         const result = Core.act(draft, String(msg.name), msg.payload || {}, msg.auth || {}, new Date());
         state = draft; save(state);
+        const fresh = (state.notices || []).filter(n => n.id > lastNotice);
+        if (fresh.length) mailNotices(fresh);
         const admin = !!msg.auth?.adminPin && String(msg.auth.adminPin) === String(state.settings.adminPin);
         send(res, 200, { result, state: Core.publicState(state, admin), now: new Date().toISOString() });
       } catch (e) {
@@ -79,4 +96,11 @@ const server = http.createServer((req, res) => {
   fs.readFile(file, (e, data) => e ? send(res, 404, 'Nenalezeno', 'text/plain; charset=utf-8') : send(res, 200, data, TYPES[path.extname(file)] || 'application/octet-stream'));
 });
 
-server.listen(PORT, () => console.log(`Prezenčka běží na http://localhost:${PORT}  (data: ${DATA})`));
+// E-maily se posílají na pozadí, odpověď hráči na ně nečeká.
+async function mailNotices(list) {
+  const results = await mailer.sendNotices(state, list);
+  for (const r of results) { const n = (state.notices || []).find(x => x.id === r.id); if (n) n.mail = r.sent ? 'sent' : r.error ? 'error' : 'skipped'; }
+  save(state);
+}
+
+server.listen(PORT, () => console.log(`Prezenčka běží na http://localhost:${PORT}  (data: ${DATA}, e-maily: ${mailer.enabled ? 'zapnuté' : 'vypnuté'})`));

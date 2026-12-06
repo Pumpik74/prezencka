@@ -1,0 +1,42 @@
+# Render Blueprint: Dashboard → New → Blueprint → vyber tento repozitář.
+# Data (hráči, termíny, platby) leží v souboru na trvalém disku /var/data.
+# Disk je dostupný jen u placených instancí (Starter), na Free by se data při každém nasazení smazala.
+services:
+  - type: web
+    name: prezencka
+    runtime: node
+    plan: starter
+    region: frankfurt
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    autoDeploy: true
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_FILE
+        value: /var/data/db.json
+      - key: TZ
+        value: Europe/Prague
+      - key: NODE_VERSION
+        value: "22"
+      # PIN správce (4–6 číslic) – Render se na něj zeptá při zakládání; platí jen pro první spuštění.
+      - key: ADMIN_PIN
+        sync: false
+      # Veřejná adresa aplikace pro odkazy v e-mailech, např. https://prezencka.onrender.com
+      - key: APP_URL
+        sync: false
+      # E-maily pro náhradníky (SMTP). Např. Gmail: smtp.gmail.com, 465, adresa, heslo aplikace.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false

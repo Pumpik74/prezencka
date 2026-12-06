@@ -7,7 +7,7 @@ const LS = {
   get(k) { try { return JSON.parse(localStorage.getItem('pz.' + k)); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem('pz.' + k) : localStorage.setItem('pz.' + k, JSON.stringify(v)); } catch {} }
 };
-let S = null, D = null, mode = 'server', offset = 0, isAdmin = false;
+let S = null, D = null, mode = 'server', offset = 0, isAdmin = false, mailOn = false;
 let me = LS.get('me');            // {playerId, pin}
 let adminPin = LS.get('admin');
 const ui = { qr: null, past: false, ev: LS.get('ev') || 0, mxEv: 0, q: '', team: 0, bank: null };
@@ -38,7 +38,7 @@ async function init() {
   render();
   setInterval(() => { if (mode === 'server' && document.visibilityState === 'visible') refresh(); else render(true); }, 30000);
 }
-function take(j) { S = j.state; if (j.now) offset = new Date(j.now) - Date.now(); }
+function take(j) { S = j.state; if (j.now) offset = new Date(j.now) - Date.now(); if (j.mail !== undefined) mailOn = !!j.mail; }
 function saveDemo() { LS.set('demo', D); }
 async function refresh() {
   try { const r = await fetch('api/state', { headers: adminPin ? { 'X-Admin-Pin': adminPin } : {} }); take(await r.json()); render(true); } catch {}
@@ -95,9 +95,19 @@ function render(soft) {
   for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('on', a.hash === '#' + r);
   const p = me && P(me.playerId);
   $('#who').textContent = p ? `${p.name} · VS ${p.id}` + (isAdmin ? ' · správce' : '') : isAdmin ? 'Správce · vyber hráče' : 'Kdo jsi? Přihlásit';
-  const y = scrollY; $('#view').innerHTML = VIEWS[r](); if (soft) scrollTo(0, y);
+  const y = scrollY; $('#view').innerHTML = noticeBar() + VIEWS[r](); if (soft) scrollTo(0, y);
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+
+/* ---------- Upozornění (postup z lavičky) ---------- */
+function noticeBar() {
+  if (!me || !S.notices) return '';
+  const list = S.notices.filter(n => n.playerId === me.playerId && !n.read && n.type === 'promoted' && T(n.termId));
+  if (!list.length) return '';
+  return list.map(n => { const t = T(n.termId), ev = S.events.find(e => e.id === t.eventId) || {};
+    return `<div class="notice" role="alert"><div><b>Postoupil(a) jsi z náhradníků do sestavy!</b><br>${esc(ev.name)} · ${dt(Core.parse(t.start))} <span class="muted sm">(${dt(new Date(n.at))})</span></div>
+      <a class="btn" href="#terminy" data-act="goto" data-term="${t.id}">Zobrazit termín</a><button data-act="readn" data-id="${n.id}">Rozumím</button></div>`; }).join('');
+}
 
 /* ---------- Termíny ---------- */
 function vTerms() {
@@ -245,6 +255,10 @@ function vPay() {
     h += `<div class="card"><div class="stat"><div><small>K zaplacení</small><span class="big">${kc(bal)}</span></div><div><small>Kredit (přeplatek)</small><span class="big">${kc(p.credit || 0)}</span></div><div><small>Variabilní symbol</small><span class="big">${p.id}</span></div></div>
     ${bal > 0 ? qrBlock({ amount: bal, msg: C_msgAll(p), title: `Vše najednou (${open.length} termín${open.length > 1 ? 'y' : ''})` }) : '<p>Nic nedlužíš. Díky!</p>'}
     <p class="muted sm">Platby se párují podle variabilního symbolu. Přeplatek se uloží jako kredit a automaticky pokryje další termíny.</p></div>
+    <form class="card" data-form="setMyNotify" id="upozorneni"><h3 style="margin-bottom:8px">Upozornění</h3>
+      <p class="muted sm" style="margin:0 0 10px">Když se někdo ze sestavy odhlásí a ty postoupíš z lavičky, uvidíš to tady v aplikaci${mode === 'server' ? ' a dostaneš e-mail' : ''}.${p.hasEmail ? ' E-mail máš vyplněný.' : ' Zatím nemáš vyplněný e-mail.'}</p>
+      <div class="row"><input name="email" type="email" autocomplete="email" placeholder="${p.hasEmail ? 'změnit e-mail' : 'tvůj@email.cz'}" style="max-width:280px" aria-label="E-mail">
+      <label class="chk"><input type="checkbox" name="notify" ${p.notify !== false ? 'checked' : ''}>Posílat e-mail</label><button class="pri">Uložit</button></div></form>
     <h3 style="margin:20px 0 10px">Moje termíny</h3>
     <div class="card" style="padding:0 0 4px"><table class="stack"><thead><tr><th>Termín</th><th>Akce</th><th class="r">Částka</th><th>Stav</th><th></th></tr></thead><tbody>
     ${dues.slice().reverse().map(d => `<tr><td>${dt(d.info.start)}</td><td>${esc(d.info.ev.name)}${d.late ? ' · pozdní odhlášení' : ''}</td><td class="r">${kc(d.amount)}</td><td>${d.paid ? `<span class="pay ok">zaplaceno${d.signup.paidVia === 'credit' ? ' z kreditu' : d.signup.paidVia === 'bank' ? ' (banka)' : ''}</span>` : d.signup.paid === 'claimed' ? '<span class="pay cl">odesláno, čeká</span>' : '<span class="pay no">nezaplaceno</span>'}</td>
@@ -333,6 +347,11 @@ function vAdmin() {
     <label class="chk"><input type="checkbox" name="selfRegister" ${st.selfRegister ? 'checked' : ''}>Hráči se mohou registrovat sami</label>
     <div><button class="pri">Uložit nastavení</button></div></div>
     ${st.account ? `<p class="muted sm">IBAN pro QR: ${esc(Core.toIban(st.account) || 'neplatné číslo účtu')}</p>` : ''}</form>
+  <form class="card" data-form="testMail"><h3 style="margin-bottom:8px">E-mailová upozornění</h3>
+    <p class="sm" style="margin:0 0 10px">${mode === 'demo' ? 'V ukázkovém režimu se e-maily neposílají, upozornění se zobrazí jen v aplikaci.' : mailOn ? '<span class="pay ok">zapnutá</span> Náhradník dostane e-mail, jakmile postoupí do sestavy.' : '<span class="pay no">vypnutá</span> Na serveru chybí nastavení SMTP_HOST, SMTP_USER, SMTP_PASS a MAIL_FROM (viz README). Upozornění se zatím ukazují jen v aplikaci.'}</p>
+    ${mode === 'server' && mailOn ? '<div class="row"><input name="to" type="email" placeholder="kam poslat zkušební e-mail" style="max-width:280px" required aria-label="Adresa pro test"><button>Poslat zkušební e-mail</button></div>' : ''}
+    ${S.notices && S.notices.length ? `<details style="margin-top:10px"><summary>Odeslaná upozornění (${S.notices.length})</summary><table><thead><tr><th>Kdy</th><th>Hráč</th><th>Termín</th><th>E-mail</th></tr></thead><tbody>${S.notices.slice().reverse().slice(0, 50).map(n => { const t = T(n.termId); return `<tr><td>${dt(new Date(n.at))}</td><td>${esc((P(n.playerId) || {}).name)}</td><td>${t ? dt(Core.parse(t.start)) : '–'}</td><td>${{ sent: 'odesláno', error: 'chyba', skipped: 'bez e-mailu' }[n.mail] || (mode === 'demo' ? '–' : 'čeká')}</td></tr>`; }).join('')}</tbody></table></details>` : ''}
+  </form>
   <div class="card row"><button data-act="backup">Kopírovat zálohu dat (JSON)</button>${mode === 'demo' ? '<button class="red" data-act="resetdemo">Obnovit ukázková data</button>' : ''}</div>`;
 }
 
@@ -351,6 +370,7 @@ function openIdentity(tab = 'login') {
       <label>Jméno a příjmení<input name="name" required autocomplete="name"></label>
       <label>Přezdívka<input name="nick"></label>
       <div class="grid" style="grid-template-columns:1fr 1fr"><label>E-mail<input name="email" type="email" autocomplete="email"></label><label>Telefon<input name="phone" type="tel" autocomplete="tel"></label></div>
+      <label class="chk"><input type="checkbox" name="notify" checked>Poslat e-mail, když postoupím z náhradníků do sestavy</label>
       <div><p class="muted sm" style="margin:0 0 4px">Tým</p><div class="teams">${S.teams.map(t => `<label class="chk"><input type="checkbox" name="teamIds[]" value="${t.id}">${esc(t.name)}</label>`).join('')}</div></div>
       <label>Zvol si PIN (4–6 číslic)<input name="pin" type="password" inputmode="numeric" pattern="\\d{4,6}" required autocomplete="new-password"></label>
       <p class="muted sm" style="margin:0">Dostaneš ID hráče, které slouží jako variabilní symbol pro platby.</p>
@@ -386,6 +406,7 @@ function openPlayer(pid) {
     <div class="teams">${S.teams.map(t => `<label class="chk"><input type="checkbox" name="teamIds[]" value="${t.id}" ${p.teamIds.includes(t.id) ? 'checked' : ''}>${esc(t.name)}</label>`).join('')}</div>
     <div class="grid" style="grid-template-columns:1fr 1fr"><label>Kredit (Kč)<input name="credit" type="number" min="0" value="${p.credit || 0}"></label><label>Nový PIN<input name="pin" inputmode="numeric" placeholder="${p.hasPin ? 'ponechat' : 'bez PINu'}"></label></div>
     <label class="chk"><input type="checkbox" name="active" ${p.active !== false ? 'checked' : ''}>Aktivní hráč</label>
+    <label class="chk"><input type="checkbox" name="notify" ${p.notify !== false ? 'checked' : ''}>E-mailová upozornění</label>
     <div class="row"><button class="pri">Uložit</button><button type="button" onclick="this.closest('dialog').close()">Zavřít</button></div>`;
   $('#dlgPlayer').showModal();
 }
@@ -413,6 +434,15 @@ document.addEventListener('submit', async e => {
   if (name === 'savePlayer') {
     if (data.pin === '') delete data.pin;
     return run(() => act('savePlayer', data, true).then(r => { $('#dlgPlayer').close(); return r; }), 'Hráč uložen.');
+  }
+  if (name === 'setMyNotify') {
+    const pl = { playerId: me.playerId, notify: data.notify }; if (data.email) pl.email = data.email;
+    return run(() => act('setMyNotify', pl), 'Nastavení upozornění uloženo.');
+  }
+  if (name === 'testMail') {
+    try { const r = await fetch('api/test-mail', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': adminPin }, body: JSON.stringify({ to: data.to }) });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Chyba'); toast('Zkušební e-mail odeslán.'); } catch (x) { toast(x.message, true); }
+    return;
   }
   if (name === 'bankImport') return run(async () => { ui.bank = await act('bankImport', data, true); }, 'Výpis zpracován.');
   if (name === 'addTerms') return run(() => act('addTerms', data, true), r => `Vytvořeno termínů: ${r.created}.`);
@@ -449,8 +479,10 @@ document.addEventListener('click', async e => {
     case 'cancel': if (d.v && !(await ask('Zrušit tento termín? Nikdo za něj nebude platit.'))) return; return run(() => act('updateTerm', { id: tid, cancelled: !!d.v }, true), d.v ? 'Termín zrušen.' : 'Termín obnoven.');
     case 'delterm': if (!(await ask('Smazat termín i všechny přihlášky? Zaplacené částky se vrátí hráčům jako kredit.'))) return; return run(() => act('deleteTerm', { id: tid }, true), 'Termín smazán.');
     case 'delteam': if (!(await ask('Smazat tým? Hráči zůstanou, jen bez tohoto týmu.'))) return; return run(() => act('deleteTeam', { id: Number(d.id) }, true), 'Tým smazán.');
-    case 'goto': e.preventDefault(); ui.ev = 0; ui.past = true; location.hash = 'terminy'; setTimeout(() => { const el = $('#t' + tid); if (el) el.scrollIntoView({ block: 'start' }); }, 50); return;
+    case 'goto': e.preventDefault();
+      if (me && S.notices) { const ids = S.notices.filter(n => n.playerId === me.playerId && !n.read && n.termId === tid).map(n => n.id); if (ids.length) act('readNotices', { playerId: me.playerId, ids }).then(() => render()).catch(() => {}); } ui.ev = 0; ui.past = true; location.hash = 'terminy'; setTimeout(() => { const el = $('#t' + tid); if (el) el.scrollIntoView({ block: 'start' }); }, 50); return;
     case 'editp': return openPlayer(Number(d.pid));
+    case 'readn': return run(() => act('readNotices', { playerId: me.playerId, ids: [Number(d.id)] }));
     case 'adminLogout': adminPin = null; isAdmin = false; LS.set('admin', null); if (mode === 'demo') S = Core.publicState(D, false); else await refresh(); return render();
     case 'copydebt': {
       const n = now(), txt = S.players.map(p => [p, Core.balance(S, p.id, n)]).filter(x => x[1] > 0).map(([p, d]) => `${p.name}\tVS ${p.id}\t${d} Kč`).join('\n');

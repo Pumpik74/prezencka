@@ -16,6 +16,7 @@ Inspirováno Tymuj.cz a dosavadní tabulkou *UHL_Prezencka*.
 | **QR platba** | U potvrzené účasti se zobrazí QR kód (formát SPD, ČBA) s **VS = ID hráče**, částkou a zprávou „Hokej Uvoz 10.12.“. V sekci Platby je i QR na celý dluh najednou. |
 | **„Zaplatil(a) jsem“** | Hráč nahlásí odeslání platby (stav *odesláno*), správce ji potvrdí (stav *zaplaceno*). |
 | **Párování s účtem** | Správa → Párování plateb: vloží se řádky z výpisu `datum;částka;VS;poznámka`. Platba se přičte hráči podle VS a uhradí jeho nejstarší nezaplacené termíny. Přeplatek zůstává jako **kredit** a sám pokryje další termíny. Duplicitní řádky se ignorují. |
+| **Upozornění pro náhradníky** | Když se někdo ze sestavy odhlásí (nebo správce navýší kapacitu) a náhradník postoupí, uvidí to po otevření aplikace jako zelený pruh a dostane **e-mail** s termínem, uzávěrkou odhlášení a QR kódem k platbě. Hráč si e-mail a upozornění nastaví v sekci Platby, správce vidí přehled odeslaných upozornění. |
 | **Prezenčka** | Matice hráči × termíny (hrál/zaplaceno/náhradník/nepřijde), počet odehraných, částka k úhradě. Správce kliknutím potvrzuje platby. |
 
 ## Spuštění
@@ -40,10 +41,33 @@ Testy logiky:
 npm test
 ```
 
-Proměnné prostředí: `PORT` (3000), `DATA_FILE` (data/db.json), `ADMIN_PIN` (jen při prvním spuštění), `DEMO=1`, `TZ` (Europe/Prague).
+### Proměnné prostředí
 
-### Nasazení
-Jde o jeden Node proces s datovým souborem. Hodí se jakýkoli malý VPS, Render, Railway nebo Fly.io s **trvalým diskem** pro `data/`. Před aplikaci dej HTTPS (Caddy, nginx, nebo to zajistí hosting). Zálohu stáhneš ve Správě (Kopírovat zálohu), nebo stačí zálohovat `data/db.json`.
+| Proměnná | Význam |
+|---|---|
+| `PORT` | port serveru (výchozí 3000) |
+| `DATA_FILE` | cesta k datům (výchozí `data/db.json`) |
+| `ADMIN_PIN` | PIN správce při prvním spuštění (pak se mění v Nastavení) |
+| `TZ` | časové pásmo (výchozí `Europe/Prague`) |
+| `APP_URL` | veřejná adresa aplikace – odkaz v e-mailech |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | odesílání e-mailů; bez `SMTP_HOST` se upozornění ukazují jen v aplikaci |
+| `DEMO=1` | při prvním spuštění vytvoří ukázková data |
+
+**Gmail:** `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER=tvuj@gmail.com`, `SMTP_PASS=` heslo aplikace (Google účet → Zabezpečení → Hesla aplikací, vyžaduje dvoufázové ověření), `MAIL_FROM="Hokej Úvoz <tvuj@gmail.com>"`. Funguje i Seznam (`smtp.seznam.cz`, 465) nebo Brevo (`smtp-relay.brevo.com`, 587). Po nastavení pošli ve Správě zkušební e-mail.
+
+### Nasazení na Render
+V repozitáři je `render.yaml` (Blueprint):
+
+1. Na [dashboard.render.com](https://dashboard.render.com) zvol **New → Blueprint** a připoj GitHub repozitář `prezencka`.
+2. Render načte `render.yaml` a zeptá se na hodnoty: `ADMIN_PIN` (4–6 číslic), `APP_URL` (zatím nech prázdné), SMTP údaje (můžeš doplnit později).
+3. Potvrď **Apply**. Služba běží na plánu **Starter s 1 GB diskem** (data musí přežít restart; na Free plánu disk není a data by se při každém nasazení smazala).
+4. Po nasazení zkopíruj adresu (např. `https://prezencka.onrender.com`), vlož ji do `APP_URL` v *Environment* a ulož.
+5. Otevři aplikaci, přihlas se ve **Správě** PINem a nastav číslo účtu, týmy, akci a termíny.
+
+Každý push do `main` se nasadí automaticky. Zálohu dat stáhneš ve Správě (Kopírovat zálohu), na Renderu jsou navíc denní snímky disku.
+
+### Jiný hosting
+Jde o jeden Node proces s datovým souborem – hodí se i VPS, Railway nebo Fly.io s **trvalým diskem**. Před aplikaci dej HTTPS (Caddy, nginx, nebo to zajistí hosting).
 
 Když `index.html` otevřeš bez serveru (např. ze souboru), aplikace se spustí v **ukázkovém režimu**: data drží jen v prohlížeči.
 
@@ -51,6 +75,8 @@ Když `index.html` otevřeš bez serveru (např. ze souboru), aplikace se spust�
 
 ```
 server.js          HTTP server bez závislostí, API /api/state, /api/action, /api/backup
+mailer.js          e-maily pro náhradníky (SMTP přes nodemailer)
+render.yaml        konfigurace pro Render
 public/core.js     veškerá logika (pořadník, náhradníci, platby, QR, import) – sdílí server i prohlížeč
 public/app.js      rozhraní (Termíny, Prezenčka, Hráči, Platby, Správa)
 public/style.css   vzhled
@@ -60,6 +86,5 @@ test/              testy logiky
 
 ## Další kroky
 - **Automatické párování s bankou**: napojit Fio API (`/v1/rest/periods/{token}/...`) nebo jinou banku přes cron a výsledky posílat do akce `bankImport`. Formát řádků už odpovídá.
-- E-mailové upozornění náhradníkovi, že postoupil (údaje už jsou v historii termínu).
 - Přihlášení přes e-mailový odkaz místo PINu a hashované PINy v databázi.
 - Při větším provozu přejít z JSON souboru na SQLite (`node:sqlite`). Logika v `core.js` zůstane stejná.

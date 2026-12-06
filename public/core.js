@@ -18,9 +18,9 @@
 
   C.empty = () => ({
     app: 'prezencka', v: 1,
-    seq: { player: 1000, team: 0, event: 0, term: 0, signup: 0, payment: 0 },
+    seq: { player: 1000, team: 0, event: 0, term: 0, signup: 0, payment: 0, notice: 0 },
     settings: { club: 'Hokejová parta', account: '', msg: '{akce} {datum}', adminPin: '1234', currency: 'CZK', selfRegister: true },
-    teams: [], players: [], events: [], terms: [], signups: [], payments: []
+    teams: [], players: [], events: [], terms: [], signups: [], payments: [], notices: []
   });
 
   /* ---------- odvozené údaje ---------- */
@@ -94,17 +94,38 @@
   C.publicState = (s, admin = false) => {
     const o = JSON.parse(JSON.stringify(s));
     o.settings.hasAdminPin = !!o.settings.adminPin; delete o.settings.adminPin;
-    o.players.forEach(p => { p.hasPin = !!p.pin; delete p.pin; if (!admin) { delete p.email; delete p.phone; } });
+    o.notices = o.notices || [];
+    o.players.forEach(p => { p.hasPin = !!p.pin; p.hasEmail = !!p.email; delete p.pin; if (!admin) { delete p.email; delete p.phone; } });
     if (!admin) o.payments = [];
     return o;
   };
 
+  /* Upozornění: uloží se do stavu; prohlížeč je ukáže hráči, server je navíc pošle e-mailem. */
+  const notify = (s, playerId, t, type, now) => {
+    s.notices.push({ id: ++s.seq.notice, playerId, termId: t.id, type, at: now.toISOString(), read: false });
+    if (s.notices.length > 1000) s.notices.splice(0, s.notices.length - 1000);
+  };
+  /* Provede změnu (např. navýšení kapacity) a ohlásí každého, kdo díky ní postoupil z lavičky do sestavy. */
+  const promoting = (s, now, change) => {
+    const live = s.terms.filter(t => !t.cancelled && C.parse(t.start) > now);
+    const subs = new Map(live.map(t => [t.id, new Set(C.termInfo(s, t, now).subs.map(x => x.playerId))]));
+    const out = change();
+    for (const t of live) {
+      if (t.cancelled || !s.terms.includes(t)) continue;
+      for (const x of C.termInfo(s, t, now).confirmed) if (subs.get(t.id).has(x.playerId)) {
+        log(t, now, `${pname(s, x.playerId)} postoupil(a) z náhradníků do sestavy`);
+        notify(s, x.playerId, t, 'promoted', now);
+      }
+    }
+    return out;
+  };
   const log = (t, now, text) => { (t.log = t.log || []).push({ at: now.toISOString(), text }); if (t.log.length > 200) t.log.shift(); };
   const pname = (s, id) => (byId(s.players, id) || {}).name || ('#' + id);
   const pinOk = p => /^\d{4,6}$/.test(p);
 
   /* ---------- akce ---------- */
   C.act = (s, name, p = {}, auth = {}, now = new Date()) => {
+    if (!s.notices) { s.notices = []; s.seq.notice = 0; }
     const admin = !!auth.adminPin && String(auth.adminPin) === String(s.settings.adminPin);
     const needAdmin = () => { if (!admin) throw err('Tuto akci smí provést jen správce.'); };
     const asPlayer = pid => {
@@ -126,7 +147,7 @@
         if (s.players.some(x => x.name.toLowerCase() === nm.toLowerCase())) throw err('Hráč s tímto jménem už je registrovaný – vyber se ze seznamu.');
         if (p.pin && !pinOk(String(p.pin))) throw err('PIN musí mít 4–6 číslic.');
         const pl = { id: ++s.seq.player, name: nm, nick: str(p.nick, 30), email: str(p.email, 80), phone: str(p.phone, 30),
-          teamIds: (p.teamIds || []).map(Number).filter(id => byId(s.teams, id)), pin: p.pin ? String(p.pin) : '', active: true, credit: 0, created: now.toISOString() };
+          teamIds: (p.teamIds || []).map(Number).filter(id => byId(s.teams, id)), pin: p.pin ? String(p.pin) : '', active: true, credit: 0, notify: p.notify !== false, created: now.toISOString() };
         s.players.push(pl); return { id: pl.id };
       }
 
@@ -164,9 +185,15 @@
         }
         const role = C.role(s, t, pl.id, after);
         log(t, now, st === 'in' ? `${pl.name} se přihlásil(a)${role.role === 'sub' ? ' jako náhradník č. ' + (role.pos - after.cap) : ''}` : (st === 'no' ? `${pl.name}: nepřijde` : `${pl.name} se odhlásil(a)`) + (forfeit ? ' po uzávěrce bez náhrady – platba propadá' : ''));
-        for (const x of promoted) log(t, now, `${pname(s, x.playerId)} postoupil(a) z náhradníků do sestavy`);
+        for (const x of promoted) { log(t, now, `${pname(s, x.playerId)} postoupil(a) z náhradníků do sestavy`); notify(s, x.playerId, t, 'promoted', now); }
         settleAll(s, now);
         return { role: role.role, pos: role.pos, forfeit };
+      }
+
+      case 'readNotices': {
+        const pl = asPlayer(p.playerId);
+        for (const n of s.notices) if (n.playerId === pl.id && (!p.ids || p.ids.includes(n.id))) n.read = true;
+        return { ok: true };
       }
 
       case 'claimPaid': {
@@ -203,10 +230,12 @@
         for (const k of ['nick', 'email', 'phone']) if (p[k] !== undefined) pl[k] = str(p[k], 80);
         if (p.teamIds) pl.teamIds = p.teamIds.map(Number).filter(id => byId(s.teams, id));
         if (p.active !== undefined) pl.active = !!p.active;
+        if (p.notify !== undefined) pl.notify = !!p.notify;
         if (p.pin !== undefined) { if (p.pin && !pinOk(String(p.pin))) throw err('PIN musí mít 4–6 číslic.'); pl.pin = String(p.pin || ''); }
         if (p.credit !== undefined) { pl.credit = Math.max(0, num(p.credit)); C.settle(s, pl.id, now); }
         return { ok: true };
       }
+      case 'setMyNotify': { const pl = asPlayer(p.playerId); pl.notify = !!p.notify; if (p.email !== undefined) pl.email = str(p.email, 80); return { ok: true }; }
       case 'setMyPin': {
         const pl = asPlayer(p.playerId); if (!pinOk(String(p.newPin))) throw err('PIN musí mít 4–6 číslic.');
         pl.pin = String(p.newPin); return { ok: true };
@@ -219,7 +248,7 @@
           advanceDays: Math.max(0, Math.round(num(p.advanceDays, 6))), cancelHours: Math.max(0, num(p.cancelHours, 0)),
           price: Math.max(0, num(p.price, 0)), time: /^\d\d:\d\d$/.test(p.time) ? p.time : '20:00',
           teamIds: (p.teamIds || []).map(Number).filter(id => byId(s.teams, id)), archived: !!p.archived };
-        if (p.id) { const ev = byId(s.events, p.id); if (!ev) throw err('Akce neexistuje.'); Object.assign(ev, data); settleAll(s, now); return { id: ev.id }; }
+        if (p.id) { const ev = byId(s.events, p.id); if (!ev) throw err('Akce neexistuje.'); return promoting(s, now, () => { Object.assign(ev, data); settleAll(s, now); return { id: ev.id }; }); }
         const ev = { id: ++s.seq.event, ...data }; s.events.push(ev); return { id: ev.id };
       }
 
@@ -239,11 +268,13 @@
       }
       case 'updateTerm': {
         needAdmin(); const t = term(p.id);
+        return promoting(s, now, () => {
         if (p.capacity !== undefined) t.capacity = p.capacity === '' || p.capacity === null ? null : Math.max(1, Math.round(num(p.capacity)));
         if (p.note !== undefined) t.note = str(p.note, 140);
         if (p.cancelled !== undefined) { t.cancelled = !!p.cancelled; log(t, now, t.cancelled ? 'Termín zrušen správcem' : 'Termín obnoven'); }
         if (p.start && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(p.start)) t.start = p.start;
         settleAll(s, now); return { ok: true };
+        });
       }
       case 'deleteTerm': {
         needAdmin(); const t = term(p.id);
@@ -307,8 +338,11 @@
       if (info.phase === 'soon') continue;
       const n = st < now ? 17 + Math.floor(rnd() * 5) : 24;
       const order = s.players.map(p => p.id).sort(() => rnd() - .5).slice(0, n);
+      if (st > now) { const k = order.indexOf(1001); if (k >= 0) order.splice(k, 1); order.splice(20, 0, 1001); order.length = n; } // ukázka: Jan Novák je první náhradník
+      let tc = info.opens.getTime();
       order.forEach((pid, i) => {
-        const at = new Date(Math.min(now - 36e5, info.opens.getTime() + (i + 1) * 47 * 6e4 * (1 + rnd())));
+        tc += 47 * 6e4 * (1 + rnd()); // časy přihlášek jdou po sobě
+        const at = new Date(Math.min(tc, now - 36e5 - (order.length - i) * 6e4));
         A('setStatus', { termId: t.id, playerId: pid, status: 'in' }, undefined, at);
       });
       if (st < now) {
