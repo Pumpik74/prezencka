@@ -1,0 +1,31 @@
+PREZENČKA – NAHRÁNÍ NA PHP WEBHOSTING (např. Websupport)
+=========================================================
+
+Potřebuješ: webhosting s PHP 8.0 nebo novějším. Databáze není potřeba (data jsou v souboru).
+
+1) UPRAV config.php (v libovolném textovém editoru)
+   - admin_pin: tvůj PIN správce (4–6 číslic), NE 1234
+   - app_url:   adresa, kde aplikace poběží, např. https://www.mojedomena.cz/prezencka
+   - mail_from: odesílatel upozornění z tvé domény, např. Hokej Úvoz <hokej@mojedomena.cz>
+                (prázdné = e-maily vypnuté, upozornění jen v aplikaci)
+   - smtp_*:    volitelné. Bez nich se použije PHP mail() hostingu.
+
+2) NAHRAJ všechny soubory a složky z tohoto balíčku (včetně skrytého .htaccess)
+   - přes FTP (např. FileZilla) nebo správce souborů v administraci hostingu
+   - do kořene webu (bývá složka www / public_html / web) nebo do podsložky, např. www/prezencka
+
+3) NASTAV v administraci hostingu PHP verzi 8.1 nebo novější (pokud není).
+
+4) Složka data/ musí být zapisovatelná pro web (práva 755 nebo 775).
+   Většinou to funguje rovnou. Když aplikace hlásí „Složka s daty není zapisovatelná“, nastav práva přes FTP.
+
+5) OTEVŘI adresu aplikace, jdi do Správa, přihlas se PINem z config.php a nastav:
+   číslo účtu, týmy, akci (kapacita, náhradníci, dní předem, cena) a termíny.
+   Pak ve Správě pošli zkušební e-mail.
+
+Kontrola: https://…/api.php?r=healthz má vypsat „ok“.
+Bezpečnost: https://…/data/db.php má vrátit chybu 403 nebo prázdnou stránku – data se nesmí zobrazit.
+(Soubor je chráněný dvakrát: .htaccess a ochranným řádkem na začátku.)
+
+Záloha: Správa → Kopírovat zálohu dat, nebo si občas stáhni soubor data/db.php přes FTP.
+Aktualizace: nahraj nové soubory přes staré, ale config.php a složku data/ nepřepisuj.

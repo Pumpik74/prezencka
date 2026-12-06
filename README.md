@@ -19,9 +19,33 @@ Inspirováno Tymuj.cz a dosavadní tabulkou *UHL_Prezencka*.
 | **Upozornění pro náhradníky** | Když se někdo ze sestavy odhlásí (nebo správce navýší kapacitu) a náhradník postoupí, uvidí to po otevření aplikace jako zelený pruh a dostane **e-mail** s termínem, uzávěrkou odhlášení a QR kódem k platbě. Hráč si e-mail a upozornění nastaví v sekci Platby, správce vidí přehled odeslaných upozornění. |
 | **Prezenčka** | Matice hráči × termíny (hrál/zaplaceno/náhradník/nepřijde), počet odehraných, částka k úhradě. Správce kliknutím potvrzuje platby. |
 
-## Spuštění
+## Varianty provozu
 
-Stačí Node.js 18 nebo novější. Aplikace nemá žádné závislosti.
+| | Kde poběží | Cena | Jak |
+|---|---|---|---|
+| **PHP webhosting** (doporučeno) | běžný hosting s PHP 8.0+ (např. Websupport), bez databáze | zdarma / v rámci hostingu | `npm run build:php` → nahrát obsah `dist/prezencka-php/` přes FTP, viz níže |
+| **Node.js** | VPS, Render, Railway… | podle hostingu | `node server.js` |
+
+Obě varianty používají stejné rozhraní i stejná data (`db.json` / `db.php` lze přenést). Logika existuje dvakrát (`public/core.js` a `php/core.php`) a **test shody** (`test/parity.test.js`) pouští tisíce náhodných akcí přes obě verze a hlídá, že dávají totožné výsledky. Při změně pravidel uprav obě a spusť `npm test`.
+
+### PHP webhosting (Websupport apod.)
+
+```bash
+npm run build:php
+```
+
+Vznikne `dist/prezencka-php/` s návodem `NAVOD.txt`. Stručně:
+
+1. V `config.php` nastav `admin_pin`, `app_url` a `mail_from` (e-mail z tvé domény). Pro SMTP vyplň i `smtp_host/port/user/pass`, jinak se použije PHP `mail()`.
+2. Nahraj celý obsah složky (včetně `.htaccess`) přes FTP nebo správce souborů do kořene webu nebo podsložky.
+3. V administraci hostingu zvol PHP 8.1 nebo novější.
+4. Otevři web, jdi do **Správy**, přihlas se a nastav účet, týmy, akci a termíny.
+
+Data se ukládají do `data/db.php`. Soubor začíná ochranným řádkem `<?php exit; ?>`, takže ho nejde stáhnout přes web, ani kdyby hosting ignoroval `.htaccess`. Souběžné přihlášky hlídá zámek souboru.
+
+### Node.js
+
+Stačí Node.js 18 nebo novější.
 
 ```bash
 ADMIN_PIN=482913 node server.js
@@ -55,7 +79,7 @@ npm test
 
 **Gmail:** `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER=tvuj@gmail.com`, `SMTP_PASS=` heslo aplikace (Google účet → Zabezpečení → Hesla aplikací, vyžaduje dvoufázové ověření), `MAIL_FROM="Hokej Úvoz <tvuj@gmail.com>"`. Funguje i Seznam (`smtp.seznam.cz`, 465) nebo Brevo (`smtp-relay.brevo.com`, 587). Po nastavení pošli ve Správě zkušební e-mail.
 
-### Nasazení na Render
+### Nasazení na Render (placené)
 V repozitáři je `render.yaml` (Blueprint):
 
 1. Na [dashboard.render.com](https://dashboard.render.com) zvol **New → Blueprint** a připoj GitHub repozitář `prezencka`.
@@ -76,15 +100,18 @@ Když `index.html` otevřeš bez serveru (např. ze souboru), aplikace se spust�
 ```
 server.js          HTTP server bez závislostí, API /api/state, /api/action, /api/backup
 mailer.js          e-maily pro náhradníky (SMTP přes nodemailer)
+php/               verze pro PHP webhosting: api.php, core.php (převod core.js), mail.php, config, .htaccess
+scripts/build-php.js  sestaví dist/prezencka-php/ k nahrání na hosting
 render.yaml        konfigurace pro Render
 public/core.js     veškerá logika (pořadník, náhradníci, platby, QR, import) – sdílí server i prohlížeč
 public/app.js      rozhraní (Termíny, Prezenčka, Hráči, Platby, Správa)
 public/style.css   vzhled
 public/vendor/     qrcode-generator (MIT)
-test/              testy logiky
+test/              testy logiky, e-mailu a shody JS ↔ PHP
 ```
 
 ## Další kroky
 - **Automatické párování s bankou**: napojit Fio API (`/v1/rest/periods/{token}/...`) nebo jinou banku přes cron a výsledky posílat do akce `bankImport`. Formát řádků už odpovídá.
 - Přihlášení přes e-mailový odkaz místo PINu a hashované PINy v databázi.
-- Při větším provozu přejít z JSON souboru na SQLite (`node:sqlite`). Logika v `core.js` zůstane stejná.
+- Při větším provozu přejít z JSON souboru na SQLite / MySQL. Logika v `core.js` / `core.php` zůstane stejná.
+- QR kód přímo v e-mailu i v PHP verzi (Node verze ho už posílá jako obrázek; PHP verze posílá platební údaje textem a QR je v aplikaci).

@@ -8,6 +8,9 @@ const LS = {
   set(k, v) { try { v == null ? localStorage.removeItem('pz.' + k) : localStorage.setItem('pz.' + k, JSON.stringify(v)); } catch {} }
 };
 let S = null, D = null, mode = 'server', offset = 0, isAdmin = false, mailOn = false;
+// API: Node server má /api/…, PHP hosting api.php?r=… (zjistí se při startu)
+let API = 'api/';
+const api = path => API + path;
 let me = LS.get('me');            // {playerId, pin}
 let adminPin = LS.get('admin');
 const ui = { qr: null, past: false, ev: LS.get('ev') || 0, mxEv: 0, q: '', team: 0, bank: null };
@@ -22,10 +25,16 @@ const teamNames = ids => (ids || []).map(id => (S.teams.find(t => t.id === id) |
 
 async function init() {
   try {
-    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 5000);
-    const r = await fetch('api/state', { headers: adminPin ? { 'X-Admin-Pin': adminPin } : {}, signal: ctl.signal });
-    const j = await r.json();
-    if (!j.state || j.state.app !== 'prezencka') throw 0;
+    let j = null;
+    for (const base of ['api/', 'api.php?r=']) {
+      try {
+        const ctl = new AbortController(); setTimeout(() => ctl.abort(), 5000);
+        const r = await fetch(base + 'state', { headers: adminPin ? { 'X-Admin-Pin': adminPin } : {}, signal: ctl.signal });
+        const x = await r.json();
+        if (x.state && x.state.app === 'prezencka') { j = x; API = base; break; }
+      } catch {}
+    }
+    if (!j) throw 0;
     mode = 'server'; take(j); isAdmin = !!j.admin; if (adminPin && !isAdmin) { adminPin = null; LS.set('admin', null); }
   } catch {
     mode = 'demo'; D = LS.get('demo');
@@ -41,7 +50,7 @@ async function init() {
 function take(j) { S = j.state; if (j.now) offset = new Date(j.now) - Date.now(); if (j.mail !== undefined) mailOn = !!j.mail; }
 function saveDemo() { LS.set('demo', D); }
 async function refresh() {
-  try { const r = await fetch('api/state', { headers: adminPin ? { 'X-Admin-Pin': adminPin } : {} }); take(await r.json()); render(true); } catch {}
+  try { const r = await fetch(api('state'), { headers: adminPin ? { 'X-Admin-Pin': adminPin } : {} }); take(await r.json()); render(true); } catch {}
 }
 /* asAdmin: akce správce (posílá PIN správce); jinak jedná přihlášený hráč */
 async function act(name, payload = {}, asAdmin = false) {
@@ -51,7 +60,7 @@ async function act(name, payload = {}, asAdmin = false) {
     const result = Core.act(draft, name, payload, auth, now());
     D = draft; saveDemo(); S = Core.publicState(D, isAdmin); return result;
   }
-  const r = await fetch('api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, payload, auth }) });
+  const r = await fetch(api('action'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, payload, auth }) });
   const j = await r.json().catch(() => ({ error: 'Server neodpovídá.' }));
   if (!r.ok) throw new Error(j.error || 'Chyba');
   take(j); return j.result;
@@ -84,7 +93,8 @@ function qrBlock({ amount, msg, termId, title, claimed }) {
 
 /* ================= vykreslení ================= */
 const VIEWS = { terminy: vTerms, prezencka: vMatrix, hraci: vPlayers, platby: vPay, sprava: vAdmin };
-function route() { const h = location.hash.slice(1); return VIEWS[h] ? h : 'terminy'; }
+// #sprava-nastaveni = stránka Správa, posunutá na sekci Nastavení
+function route() { const h = location.hash.slice(1), base = h.split('-')[0]; return VIEWS[h] ? h : VIEWS[base] ? base : 'terminy'; }
 function render(soft) {
   if (!S) return;
   // při automatickém obnovení nepřekresluj, pokud uživatel právě něco vyplňuje
@@ -97,7 +107,11 @@ function render(soft) {
   $('#who').textContent = p ? `${p.name} · VS ${p.id}` + (isAdmin ? ' · správce' : '') : isAdmin ? 'Správce · vyber hráče' : 'Kdo jsi? Přihlásit';
   const y = scrollY; $('#view').innerHTML = noticeBar() + VIEWS[r](); if (soft) scrollTo(0, y);
 }
-addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => {
+  render();
+  const el = document.getElementById(location.hash.slice(1));
+  if (el && !VIEWS[location.hash.slice(1)]) el.scrollIntoView({ block: 'start' }); else scrollTo(0, 0);
+});
 
 /* ---------- Upozornění (postup z lavičky) ---------- */
 function noticeBar() {
@@ -308,9 +322,10 @@ function vAdmin() {
   const upcoming = S.terms.filter(t => Core.parse(t.start) > now());
   return `<h2>Správa</h2>
   <div class="bar"><a href="#sprava-akce">Akce</a> · <a href="#sprava-terminy">Termíny</a> · <a href="#sprava-tymy">Týmy</a> · <a href="#sprava-banka">Párování plateb</a> · <a href="#sprava-nastaveni">Nastavení</a><button style="margin-left:auto" data-act="adminLogout">Odhlásit správce</button></div>
+  ${st.defaultAdminPin ? `<div class="notice warn" role="alert"><div><b>Změň PIN správce.</b> Pořád platí výchozí 1234, takže by se do správy dostal kdokoli.</div><a class="btn" href="#sprava-nastaveni">Do nastavení</a></div>` : ''}
   <h3 id="sprava-akce" style="margin:18px 0 10px">Akce</h3>
   ${S.events.map(evForm).join('')}
-  <details class="card"><summary><b>+ Přidat další akci</b></summary>${evForm()}</details>
+  ${S.events.length ? `<details class="card"><summary><b>+ Přidat další akci</b></summary>${evForm()}</details>` : `<p class="muted">Zatím tu není žádná akce. Začni vytvořením první (např. Hokej Úvoz), pak jí přidáš termíny.</p>${evForm()}`}
 
   <h3 id="sprava-terminy" style="margin:28px 0 10px">Termíny</h3>
   <form class="card" data-form="addTerms" data-admin="1"><div class="grid">
@@ -348,7 +363,7 @@ function vAdmin() {
     <div><button class="pri">Uložit nastavení</button></div></div>
     ${st.account ? `<p class="muted sm">IBAN pro QR: ${esc(Core.toIban(st.account) || 'neplatné číslo účtu')}</p>` : ''}</form>
   <form class="card" data-form="testMail"><h3 style="margin-bottom:8px">E-mailová upozornění</h3>
-    <p class="sm" style="margin:0 0 10px">${mode === 'demo' ? 'V ukázkovém režimu se e-maily neposílají, upozornění se zobrazí jen v aplikaci.' : mailOn ? '<span class="pay ok">zapnutá</span> Náhradník dostane e-mail, jakmile postoupí do sestavy.' : '<span class="pay no">vypnutá</span> Na serveru chybí nastavení SMTP_HOST, SMTP_USER, SMTP_PASS a MAIL_FROM (viz README). Upozornění se zatím ukazují jen v aplikaci.'}</p>
+    <p class="sm" style="margin:0 0 10px">${mode === 'demo' ? 'V ukázkovém režimu se e-maily neposílají, upozornění se zobrazí jen v aplikaci.' : mailOn ? '<span class="pay ok">zapnutá</span> Náhradník dostane e-mail, jakmile postoupí do sestavy.' : (API.startsWith('api.php') ? '<span class="pay no">vypnutá</span> V souboru config.php na hostingu doplň mail_from (případně smtp_…), viz NAVOD.txt.' : '<span class="pay no">vypnutá</span> Na serveru chybí proměnné SMTP_HOST, SMTP_USER, SMTP_PASS a MAIL_FROM (viz README).') + ' Upozornění se zatím ukazují jen v aplikaci.'}</p>
     ${mode === 'server' && mailOn ? '<div class="row"><input name="to" type="email" placeholder="kam poslat zkušební e-mail" style="max-width:280px" required aria-label="Adresa pro test"><button>Poslat zkušební e-mail</button></div>' : ''}
     ${S.notices && S.notices.length ? `<details style="margin-top:10px"><summary>Odeslaná upozornění (${S.notices.length})</summary><table><thead><tr><th>Kdy</th><th>Hráč</th><th>Termín</th><th>E-mail</th></tr></thead><tbody>${S.notices.slice().reverse().slice(0, 50).map(n => { const t = T(n.termId); return `<tr><td>${dt(new Date(n.at))}</td><td>${esc((P(n.playerId) || {}).name)}</td><td>${t ? dt(Core.parse(t.start)) : '–'}</td><td>${{ sent: 'odesláno', error: 'chyba', skipped: 'bez e-mailu' }[n.mail] || (mode === 'demo' ? '–' : 'čeká')}</td></tr>`; }).join('')}</tbody></table></details>` : ''}
   </form>
@@ -440,7 +455,7 @@ document.addEventListener('submit', async e => {
     return run(() => act('setMyNotify', pl), 'Nastavení upozornění uloženo.');
   }
   if (name === 'testMail') {
-    try { const r = await fetch('api/test-mail', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': adminPin }, body: JSON.stringify({ to: data.to }) });
+    try { const r = await fetch(api('test-mail'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': adminPin }, body: JSON.stringify({ to: data.to }) });
       const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Chyba'); toast('Zkušební e-mail odeslán.'); } catch (x) { toast(x.message, true); }
     return;
   }
@@ -489,7 +504,7 @@ document.addEventListener('click', async e => {
       try { await navigator.clipboard.writeText(txt || 'Nikdo nedluží.'); toast('Zkopírováno.'); } catch { toast('Kopírování prohlížeč nepovolil.', true); } return;
     }
     case 'backup': {
-      let txt; if (mode === 'demo') txt = JSON.stringify(D, null, 1); else { const r = await fetch('api/backup', { headers: { 'X-Admin-Pin': adminPin } }); txt = await r.text(); }
+      let txt; if (mode === 'demo') txt = JSON.stringify(D, null, 1); else { const r = await fetch(api('backup'), { headers: { 'X-Admin-Pin': adminPin } }); txt = await r.text(); }
       try { await navigator.clipboard.writeText(txt); toast('Záloha zkopírována do schránky.'); } catch { toast('Kopírování prohlížeč nepovolil.', true); } return;
     }
     case 'resetdemo': if (!(await ask('Smazat změny a obnovit ukázková data?'))) return; D = Core.demo(new Date()); saveDemo(); S = Core.publicState(D, isAdmin); me = { playerId: 1001, pin: '1111' }; LS.set('me', me); toast('Ukázková data obnovena.'); return render();

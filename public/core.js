@@ -93,7 +93,7 @@
   /* Odstraní PINy a (pro nesprávce) kontakty. */
   C.publicState = (s, admin = false) => {
     const o = JSON.parse(JSON.stringify(s));
-    o.settings.hasAdminPin = !!o.settings.adminPin; delete o.settings.adminPin;
+    o.settings.hasAdminPin = !!o.settings.adminPin; o.settings.defaultAdminPin = String(o.settings.adminPin) === '1234'; delete o.settings.adminPin;
     o.notices = o.notices || [];
     o.players.forEach(p => { p.hasPin = !!p.pin; p.hasEmail = !!p.email; delete p.pin; if (!admin) { delete p.email; delete p.phone; } });
     if (!admin) o.payments = [];
@@ -263,7 +263,7 @@
           const t = { id: ++s.seq.term, eventId: ev.id, start, capacity: null, note: str(p.note, 140), cancelled: false, log: [] };
           s.terms.push(t); made.push(t.id);
         }
-        s.terms.sort((a, b) => a.start < b.start ? -1 : 1);
+        s.terms.sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : a.id - b.id);
         return { created: made.length };
       }
       case 'updateTerm': {

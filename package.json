@@ -11,7 +11,8 @@
   "scripts": {
     "start": "node server.js",
     "demo": "DEMO=1 DATA_FILE=data/demo.json node server.js",
-    "test": "node test/core.test.js && node test/mailer.test.js"
+    "test": "node test/core.test.js && node test/mailer.test.js && node test/parity.test.js",
+    "build:php": "node scripts/build-php.js"
   },
   "dependencies": {
     "nodemailer": "10.6.0"
