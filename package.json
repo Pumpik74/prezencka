@@ -1,0 +1,14 @@
+{
+  "name": "prezencka",
+  "version": "1.0.0",
+  "description": "Evidence účasti na sportovních akcích: přihlašování na termíny, náhradníci, QR platby",
+  "main": "server.js",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "demo": "DEMO=1 DATA_FILE=data/demo.json node server.js",
+    "test": "node test/core.test.js"
+  }
+}

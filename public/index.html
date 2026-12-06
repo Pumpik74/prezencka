@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prezenčka – docházka</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="band">
+  <div class="top">
+    <div class="brand">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="5" width="38" height="30" rx="12" fill="#fff"/><path d="M20 5v30" stroke="#d4252f" stroke-width="2.5"/><path d="M11 5v30M29 5v30" stroke="#1d4ea0" stroke-width="2.5"/><circle cx="20" cy="20" r="5" fill="none" stroke="#1d4ea0" stroke-width="2"/></svg>
+      <div><h1 id="club">Prezenčka</h1><small>Přihlašování na termíny, náhradníci a platby</small></div>
+    </div>
+    <button class="who" id="who" data-act="identity">Kdo jsi?</button>
+  </div>
+  <nav id="nav">
+    <a href="#terminy">Termíny</a><a href="#prezencka">Prezenčka</a><a href="#hraci">Hráči</a><a href="#platby">Platby</a><a href="#sprava">Správa</a>
+  </nav>
+</header>
+<div class="demo" id="demo" hidden>Ukázkový režim: data se ukládají jen v tomto prohlížeči. PIN všech hráčů je <b>1111</b>, PIN správce <b>1234</b>. Číslo účtu je smyšlené, podle QR kódu neplaťte.</div>
+<main id="view" aria-live="polite"><p class="muted">Načítám…</p></main>
+
+<dialog id="dlgId"><div class="in" id="dlgIdBody"></div></dialog>
+<dialog id="dlgPlayer"><form id="playerForm" data-form="savePlayer" data-admin="1"></form></dialog>
+<dialog id="dlgAsk"><div class="in"><p id="askText"></p><div class="row"><button class="pri" id="askYes">Ano</button><button id="askNo">Zpět</button></div></div></dialog>
+<div id="toast" role="status"></div>
+
+<script src="vendor/qrcode.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
